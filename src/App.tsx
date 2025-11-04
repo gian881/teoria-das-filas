@@ -1,10 +1,9 @@
-// src/App.tsx
 
 import React, { useState } from 'react';
-// Se o seu projeto tem um App.css, importe-o. Se não, use o index.css
-// import './App.css'; 
+import { MetricCard } from './components/MetricCard';
+import { InputComponent } from './components/InputComponent';
+import { calculateMM1Metrics, calculateMMcMetrics, calculateMD1Metrics, calculateMG1Metrics, calculateMM1KMetrics, calculateMMcKMetrics } from './utils/metrics';
 
-// Definição dos modelos para o select
 const modelos = [
   { value: 'mm1', label: 'M/M/1' },
   { value: 'mmc', label: 'M/M/c' },
@@ -12,7 +11,7 @@ const modelos = [
   { value: 'mmck', label: 'M/M/c/K' },
   { value: 'md1', label: 'M/D/1' },
   { value: 'mg1', label: 'M/G/1' },
-];
+] as const;
 
 // Estrutura de dados para os inputs
 interface InputData {
@@ -20,7 +19,8 @@ interface InputData {
   mu: number | '';     // Taxa de Serviço (μ)
   c: number | '';      // Número de Servidores (c)
   k: number | '';      // Capacidade do Sistema (K)
-  // Adicione outros inputs se necessário, como 'sigma' para M/G/1
+  serviceTime: number | ''; // Tempo médio de serviço para M/D/1 e M/G/1
+  sigma: number | ''; // Variância do tempo de serviço para M/G/1
 }
 
 // Estrutura para os resultados
@@ -30,133 +30,224 @@ interface MetricResults {
   Lq: string;
   W: string;
   Wq: string;
+  P0: string;
+  PK?: string;
+  Pqueue?: string;
+  lambdaEffective?: string;
+  rhoEffective?: string;
+  Cv2?: string;
 }
-
-// Card de exibição de métricas - Componente simples (você vai estilizar no CSS)
-const MetricCard: React.FC<{ title: string; value: string; description: string }> = ({ title, value, description }) => (
-  <div className="metric-card">
-    <p className="card-title">{title}</p>
-    <p className="card-value">{value}</p>
-    <p className="card-description">{description}</p>
-  </div>
-);
 
 
 function App() {
-  const [modeloSelecionado, setModeloSelecionado] = useState(modelos[0].value);
+  const [modeloSelecionado, setModeloSelecionado] = useState<typeof modelos[number]['value']>(modelos[0].value);
   const [inputData, setInputData] = useState<InputData>({
     lambda: '',
     mu: '',
-    c: 1, 
+    c: '',
     k: '',
+    serviceTime: '',
+    sigma: '',
   });
 
-  // Simulação de resultados (para o layout aparecer)
   const [resultados, setResultados] = useState<MetricResults | null>(null);
   const [erro, setErro] = useState<string>('');
 
+  function handleModelChange(event: React.ChangeEvent<HTMLSelectElement>) {
+    setModeloSelecionado(event.target.value as typeof modelos[number]['value']);
+    setErro('');
+    setResultados(null);
+  }
 
-  // --- Funções de Manipulação (para Tamires) ---
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    const numericValue = name !== 'modelo' && value !== '' ? parseFloat(value) : value;
+  function handleInputChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const { name, value } = event.target;
+    const numericValue = value !== '' ? parseFloat(value) : value;
 
-    if (name === 'modelo') {
-      setModeloSelecionado(value);
-    } else {
-      setInputData({
-        ...inputData,
-        [name]: numericValue,
-      });
-    }
-  };
+    setInputData({
+      ...inputData,
+      [name]: numericValue,
+    });
 
-  const handleCalcular = () => {
-    // Simulação de Cálculo/Validação (Para ser substituído pela lógica do Gian/Tamires)
-    setErro(''); 
-    
-    if (inputData.lambda === '' || inputData.mu === '' || (inputData.lambda as number) >= (inputData.mu as number) * (inputData.c || 1) && !['mm1k', 'mmck'].includes(modeloSelecionado)) {
-        setErro('Erro: Taxa de Chegada deve ser menor que a Taxa de Serviço.');
+  }
+
+  function handleCalcular() {
+    setErro('');
+
+    if (modeloSelecionado === 'mm1') {
+      if (inputData.lambda === '' || inputData.mu === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
         setResultados(null);
         return;
+      }
+
+      try {
+        const results = calculateMM1Metrics(inputData.lambda as number, inputData.mu as number);
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
     }
 
-    setResultados({
-        rho: '0.50',
-        L: '1.00 clientes',
-        Lq: '0.50 clientes',
-        W: '2.00 und. tempo',
-        Wq: '1.00 und. tempo',
-    });
-  };
-  // ---------------------------------------------
+    if (modeloSelecionado === 'mmc') {
+      if (inputData.lambda === '' || inputData.mu === '' || inputData.c === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
+        setResultados(null);
+        return;
+      }
 
+      try {
+        const results = calculateMMcMetrics(
+          inputData.lambda as number,
+          inputData.mu as number,
+          inputData.c as number
+        );
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+          Pqueue: (results.Pqueue * 100).toFixed(2) + '%',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
+    }
 
-  // Função para renderizar os inputs relevantes para o modelo escolhido
-  const renderInputs = () => {
-    const isMMcOrMMcK = ['mmc', 'mmck'].includes(modeloSelecionado);
-    const isKModel = ['mm1k', 'mmck'].includes(modeloSelecionado);
+    if (modeloSelecionado === 'mm1k') {
+      if (inputData.lambda === '' || inputData.mu === '' || inputData.k === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
+        setResultados(null);
+        return;
+      }
 
-    return (
-      <div className="input-group-grid">
-        {/* Input λ (Sempre visível) */}
-        <InputComponent 
-          label="Taxa de Chegada (λ)" 
-          name="lambda" 
-          value={inputData.lambda} 
-          onChange={handleInputChange} 
-          placeholder="Ex: 5 clientes/hora"
-        />
+      try {
+        const results = calculateMM1KMetrics(
+          inputData.lambda as number,
+          inputData.mu as number,
+          inputData.k as number
+        );
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+          PK: (results.PK * 100).toFixed(2) + '%',
+          lambdaEffective: results.lambdaEff.toFixed(2) + ' clientes/und. tempo',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
+    }
 
-        {/* Input μ (Sempre visível) */}
-        <InputComponent 
-          label="Taxa de Serviço (μ)" 
-          name="mu" 
-          value={inputData.mu} 
-          onChange={handleInputChange} 
-          placeholder="Ex: 6 clientes/hora"
-        />
+    if (modeloSelecionado === 'mmck') {
+      if (inputData.lambda === '' || inputData.mu === '' || inputData.c === '' || inputData.k === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
+        setResultados(null);
+        return;
+      }
 
-        {/* Input c (Servidores) */}
-        {isMMcOrMMcK && (
-          <InputComponent 
-            label="Número de Servidores (c)" 
-            name="c" 
-            value={inputData.c} 
-            onChange={handleInputChange} 
-            placeholder="Ex: 2"
-          />
-        )}
-        
-        {/* Input K (Capacidade) */}
-        {isKModel && (
-          <InputComponent 
-            label="Capacidade do Sistema (K)" 
-            name="k" 
-            value={inputData.k} 
-            onChange={handleInputChange} 
-            placeholder="Ex: 10"
-          />
-        )}
-        
-        {/* Input para Desvio Padrão (σ) para M/G/1 (Opcional, Gian decide se precisa) */}
-        {modeloSelecionado === 'mg1' && (
-            <InputComponent 
-                label="Desvio Padrão do Serviço (σ)" 
-                name="sigma" 
-                value={''} // Placeholder
-                onChange={handleInputChange} 
-                placeholder="Ex: 0.1"
-            />
-        )}
-      </div>
-    );
-  };
+      try {
+        const results = calculateMMcKMetrics(
+          inputData.lambda as number,
+          inputData.mu as number,
+          inputData.c as number,
+          inputData.k as number
+        );
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+          PK: (results.PK * 100).toFixed(2) + '%',
+          lambdaEffective: results.lambdaEff.toFixed(2) + ' clientes/und. tempo',
+          rhoEffective: (results.rhoEff * 100).toFixed(2) + '%',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
+    }
+
+    if (modeloSelecionado === 'md1') {
+      if (inputData.lambda === '' || inputData.serviceTime === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
+        setResultados(null);
+        return;
+      }
+
+      try {
+        const results = calculateMD1Metrics(
+          inputData.lambda as number,
+          inputData.serviceTime as number
+        );
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
+    }
+
+    if (modeloSelecionado === 'mg1') {
+      if (inputData.lambda === '' || inputData.serviceTime === '' || inputData.sigma === '') {
+        setErro('Por favor, preencha todos os campos obrigatórios.');
+        setResultados(null);
+        return;
+      }
+
+      try {
+        const results = calculateMG1Metrics(
+          inputData.lambda as number,
+          inputData.serviceTime as number,
+          inputData.sigma as number
+        );
+        setResultados({
+          rho: (results.rho * 100).toFixed(2) + '%',
+          Cv2: results.Cv2.toFixed(2),
+          L: results.L.toFixed(2) + ' clientes',
+          Lq: results.Lq.toFixed(2) + ' clientes',
+          W: results.W.toFixed(2) + ' und. tempo',
+          Wq: results.Wq.toFixed(2) + ' und. tempo',
+          P0: (results.P0 * 100).toFixed(2) + '%',
+        });
+      } catch (error) {
+        setErro((error as Error).message);
+        setResultados(null);
+        return;
+      }
+    }
+  }
+
 
   return (
     <div className="app-container">
-      
-      {/* Título Principal */}
       <header className="header">
         <h1 className="main-title">Calculadora de Teoria das Filas</h1>
         <p className="subtitle">
@@ -164,20 +255,17 @@ function App() {
         </p>
       </header>
 
-      {/* Card Principal - Formulário */}
       <main className="form-card">
-        
         <h2 className="section-title">Configuração do Modelo</h2>
-
-        {/* Seleção do Modelo */}
         <div className="input-field">
-          <label className="input-label">
+          <label className="input-label" htmlFor="modelo">
             Selecione o Modelo de Fila
           </label>
           <select
             name="modelo"
+            id="modelo"
             value={modeloSelecionado}
-            onChange={handleInputChange}
+            onChange={handleModelChange}
             className="select-model"
           >
             {modelos.map((modelo) => (
@@ -188,11 +276,69 @@ function App() {
           </select>
         </div>
 
-        {/* Campos de Entrada */}
         <h3 className="section-title sub-title">Parâmetros de Entrada</h3>
-        {renderInputs()}
+        <div className="input-group-grid">
+          <InputComponent
+            label="Taxa de Chegada (λ)"
+            name="lambda"
+            value={inputData.lambda}
+            onChange={handleInputChange}
+            placeholder="Ex: 5 clientes/hora"
+          />
 
-        {/* Botão de Cálculo */}
+          {
+            (modeloSelecionado === 'md1' || modeloSelecionado === 'mg1') ? null : (
+              <InputComponent
+                label="Taxa de Serviço (μ)"
+                name="mu"
+                value={inputData.mu}
+                onChange={handleInputChange}
+                placeholder="Ex: 6 clientes/hora"
+              />)
+          }
+
+          {
+            (modeloSelecionado === 'mmc' || modeloSelecionado === 'mmck') ? (
+              <InputComponent
+                label="Número de Servidores (c)"
+                name="c"
+                value={inputData.c}
+                onChange={handleInputChange}
+                placeholder="Ex: 2"
+              />
+            ) : null
+          }
+          {
+            modeloSelecionado === 'mm1k' || modeloSelecionado === "mmck" ? (<InputComponent
+              label="Capacidade do Sistema (K)"
+              name="k"
+              value={inputData.k}
+              onChange={handleInputChange}
+              placeholder="Ex: 10"
+            />) : null
+          }
+
+          {modeloSelecionado === 'md1' || modeloSelecionado === 'mg1' ? (
+            <InputComponent
+              label="Tempo Médio de Serviço (1/μ)"
+              name="serviceTime"
+              value={inputData.serviceTime}
+              onChange={handleInputChange}
+              placeholder="Ex: 0.1 horas"
+            />
+          ) : null}
+
+          {modeloSelecionado === 'mg1' && (
+            <InputComponent
+              label="Desvio Padrão do Serviço (σ)"
+              name="sigma"
+              value={inputData.sigma}
+              onChange={handleInputChange}
+              placeholder="Ex: 0.1"
+            />
+          )}
+        </div>
+
         <button
           onClick={handleCalcular}
           className="calculate-button"
@@ -201,16 +347,13 @@ function App() {
         </button>
       </main>
 
-      {/* Área de Erro/Resultado */}
       <section className="results-section">
-        {/* Mensagem de Erro */}
         {erro && (
           <div className="error-message">
-            <p><strong>Validação:</strong> {erro}</p>
+            <p><strong>Erro:</strong> {erro}</p>
           </div>
         )}
 
-        {/* Exibição dos Resultados */}
         {resultados && (
           <div className="results-card">
             <h2 className="section-title">Resultados Calculados ({modelos.find(m => m.value === modeloSelecionado)?.label})</h2>
@@ -220,35 +363,52 @@ function App() {
               <MetricCard title="Clientes na Fila (Lq)" value={resultados.Lq} description="Número médio esperando" />
               <MetricCard title="Tempo no Sistema (W)" value={resultados.W} description="Tempo médio total" />
               <MetricCard title="Tempo na Fila (Wq)" value={resultados.Wq} description="Tempo médio de espera" />
+              <MetricCard
+                title='Probabilidade do Sistema Vazio (P0)'
+                value={resultados.P0}
+                description='Probabilidade de não haver clientes no sistema'
+              />
+              {
+                ['mm1k', 'mmck'].includes(modeloSelecionado) && resultados.PK && <MetricCard
+                  title='Probabilidade de Sistema Cheio (PK)'
+                  value={resultados.PK}
+                  description='Probabilidade de o sistema estar na capacidade máxima'
+                />
+              }
+              {
+                ['mm1k', 'mmck'].includes(modeloSelecionado) && resultados.lambdaEffective && <MetricCard
+                  title='Taxa de Chegada Efetiva (λeff)'
+                  value={resultados.lambdaEffective}
+                  description='Taxa de chegada ajustada pela capacidade do sistema'
+                />
+              }
+              {
+                modeloSelecionado === 'mmc' && resultados.Pqueue && <MetricCard
+                  title='Probabilidade de Fila (Pqueue)'
+                  value={resultados.Pqueue}
+                  description='Probabilidade de haver clientes esperando na fila'
+                />
+              }
+              {
+                modeloSelecionado === 'mmck' && resultados.rhoEffective && <MetricCard
+                  title='Utilização Efetiva (ρeff)'
+                  value={resultados.rhoEffective}
+                  description='Utilização do sistema ajustada pela capacidade'
+                />
+              }
+              {
+                modeloSelecionado === 'mg1' && resultados.Cv2 && <MetricCard
+                  title='Coeficiente de Variação ao Quadrado (Cv²)'
+                  value={resultados.Cv2}
+                  description='Medida da variabilidade do tempo de serviço'
+                />
+              }
             </div>
           </div>
         )}
       </section>
-
     </div>
   );
 }
-
-
-// Componente auxiliar para padronizar os inputs
-const InputComponent: React.FC<{ label: string; name: string; value: string | number; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; placeholder: string }> = ({ label, name, value, onChange, placeholder }) => (
-    <div className="input-field">
-        <label htmlFor={name} className="input-label">
-            {label}
-        </label>
-        <input
-            type="number"
-            id={name}
-            name={name}
-            value={value}
-            onChange={onChange}
-            placeholder={placeholder}
-            min="0"
-            step="any"
-            className="input-text"
-        />
-    </div>
-);
-
 
 export default App;
